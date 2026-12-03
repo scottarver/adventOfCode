@@ -47,9 +47,7 @@ const into2s = (n: number[]): [number, number][] => {
 };
 
 const run1 = (input: string) => {
-    console.log('hi');
     const [seedLine, ...roughMaps] = input.split('\n\n');
-    // console.log('🚀 ~ file: day5.ts:42 ~ run1 ~ seedLine:', seedLine);
     const seeds = seedLine
         .split(':')[1]
         .trim()
@@ -57,16 +55,11 @@ const run1 = (input: string) => {
         .map((x) => parseInt(x, 10));
 
     const seedRanges = into2s(seeds);
-
-    console.log('🚀 ~ file: day5.ts:43 ~ run1 ~ seeds:', seeds);
-    // console.log('🚀 ~ file: day5.ts:42 ~ run1 ~ roughMaps:', roughMaps);
-    // console.log('🚀 ~ file: day5.ts:42 ~ run1 ~ seedLine:', seedLine);
     const maps = [];
 
     roughMaps.forEach((map) => {
         const [mapNameRought, ...mapLinesRough] = map.split('\n');
         const mapName = mapNameRought.split(' ')[0].trim();
-        console.log('🚀 ~ file: day5.ts:51 ~ roughMaps.forEach ~ mapName:', mapName);
         const mapNameClean = mapName.replace(/-to-/g, 'To');
         const mapLines = mapLinesRough.map((line) => line.split(' ').map((x) => parseInt(x, 10)));
         mapLines.forEach((line) => {
@@ -81,53 +74,49 @@ const run1 = (input: string) => {
             });
         });
     });
-    // console.log('🚀 ~ file: day5.ts:55 ~ roughMaps.forEach ~ maps:', maps);
-    const mapsBySource = groupBy(maps, x => x.source);
+    const mapsBySource = groupBy(maps, (x) => x.source);
 
-    let finalLocation:number|undefined = undefined;
-    seedRanges.forEach((seedRange, seedNum) => {
-        let seed = seedRange[0];
-        console.log('🚀 ~ file: day5.ts:88 ~ seedRanges.forEach ~ seed:', seed);
-        for (let i = 0; i < seedRange[1]; i++) {
-            let tracer = seed + i;
-            if (tracer % 1000000 === 0) {
-                // log the progress in percentages
-                console.log((i / seedRange[1]) * 100, `% done with seed ${seedNum} out of ${seedRanges.length}`);
-            }
+    // Inclusive [lo, hi] ranges of tracer values still in play.
+    let ranges: [number, number][] = seedRanges
+        .filter(([, length]) => length > 0)
+        .map(([start, length]) => [start, start + length - 1]);
 
-            let currentCat: string | null = 'seed';
-            let lastCat = currentCat;
-            while (currentCat) {
-                // console.log('🚀 ~ file: day5.ts:77 ~ seeds.forEach ~ currentCat:', currentCat);
-                // console.log('🚀 ~ file: day5.ts:73 ~ seeds.forEach ~ tracer:', tracer);
-                const foundMaps = mapsBySource[currentCat] ?? [];
-                if (foundMaps.length === 0) {
-                    currentCat = null;
-                    break;
-                }
+    let currentCat = 'seed';
+    for (;;) {
+        const foundMaps = mapsBySource[currentCat] ?? [];
+        if (foundMaps.length === 0) break;
+        currentCat = foundMaps[0].target;
 
-                const dest = foundMaps[0].target;
-                // console.log('🚀 ~ file: day5.ts:80 ~ seeds.forEach ~ dest:', dest);
-                // console.log('🚀 ~ file: day5.ts:79 ~ seeds.forEach ~ foundMaps:', foundMaps);
-                currentCat = dest;
-                lastCat = currentCat;
-                const correctPlace = foundMaps.find((map) => map.sourceStart <= tracer && tracer <= map.sourceEnd);
-                // console.log('🚀 ~ file: day5.ts:92 ~ seeds.forEach ~ correctPlace:', correctPlace);
-                if (correctPlace) {
-                    tracer = correctPlace.destinationStart + (tracer - correctPlace.sourceStart);
-                }
+        // Between consecutive cuts every value matches the same maps, so the
+        // first match for a piece's start is the first match for all of it.
+        // sourceEnd is inclusive, like the brute-force check it replaces.
+        const cuts = [...new Set(foundMaps.flatMap((m) => [m.sourceStart, m.sourceEnd + 1]))]
+            .filter((c) => !Number.isNaN(c))
+            .sort((a, b) => a - b);
+
+        const next: [number, number][] = [];
+        for (const [lo, hi] of ranges) {
+            let pieceStart = lo;
+            for (const cut of cuts) {
+                if (cut <= pieceStart) continue;
+                if (cut > hi) break;
+                next.push(shiftPiece(foundMaps, pieceStart, cut - 1));
+                pieceStart = cut;
             }
-            // console.log('last lastCat', lastCat);
-            if (finalLocation !== undefined) {
-                if (tracer < finalLocation) {
-                    finalLocation = tracer;
-                }
-            } else {
-                finalLocation = tracer;
-            }
+            next.push(shiftPiece(foundMaps, pieceStart, hi));
         }
-    });
-    return finalLocation;
+        ranges = next;
+    }
+
+    // Each piece moved by a constant offset, so its lowest value is still its start.
+    return ranges.length === 0 ? undefined : Math.min(...ranges.map(([lo]) => lo));
+};
+
+const shiftPiece = (foundMaps, lo: number, hi: number): [number, number] => {
+    const map = foundMaps.find((m) => m.sourceStart <= lo && lo <= m.sourceEnd);
+    if (!map) return [lo, hi];
+    const offset = map.destinationStart - map.sourceStart;
+    return [lo + offset, hi + offset];
 };
 
 const results = run1(testInput);
